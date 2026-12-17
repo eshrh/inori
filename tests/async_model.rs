@@ -12,6 +12,7 @@ fn model() -> Model {
         state: model::State::Running,
         error: None,
         status: mpd::Status::default(),
+        volume_feedback: None,
         screen: Screen::Library,
         previous_screen: Screen::Queue,
         library: model::LibraryState::new(),

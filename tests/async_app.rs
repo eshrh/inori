@@ -140,6 +140,7 @@ mod implementation {
                     state: State::Running,
                     error: None,
                     status: mpd::Status::default(),
+                    volume_feedback: None,
                     screen: Screen::Queue,
                     previous_screen: Screen::Library,
                     library: LibraryState::new(),
@@ -575,6 +576,7 @@ mod implementation {
                         queue: Some(queue(&[20, 21])),
                         status: Some(mpd::Status::default()),
                         current_song: Some(None),
+                        ..Snapshot::default()
                     }),
                 })
                 .unwrap();

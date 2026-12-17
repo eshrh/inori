@@ -74,6 +74,7 @@ struct State {
     paused: bool,
     repeat: bool,
     elapsed: u64,
+    volume: Option<i8>,
     commands: Vec<String>,
     disconnect_after: Option<String>,
     reject_bulk: bool,
@@ -97,6 +98,9 @@ impl State {
             self.songs.len(),
             u8::from(self.repeat),
         );
+        if let Some(volume) = self.volume {
+            result.push_str(&format!("volume: {volume}\n"));
+        }
         if let Some(song) = self
             .playing
             .and_then(|id| self.songs.iter().position(|song| song.id == id))
@@ -147,6 +151,14 @@ impl State {
             }
             "repeat" => {
                 self.repeat = parts[1] == "1";
+                String::new()
+            }
+            "volume" => {
+                let Some(volume) = self.volume.as_mut() else {
+                    return "ACK [52@0] {volume} No mixer\n".into();
+                };
+                let step: i8 = parts[1].parse().unwrap();
+                *volume = volume.saturating_add(step).clamp(0, 100);
                 String::new()
             }
             "seekid" => {
@@ -548,6 +560,39 @@ async fn rapid_enqueue_toggle_and_seek_commands_preserve_order_and_intent() {
     );
     drop(state);
     backend.shutdown();
+}
+
+#[tokio::test]
+async fn volume_feedback_reads_the_mixer_before_and_after_each_change() {
+    let peer = Peer::new("");
+    let (_backend, session, mut events) = peer.start().await;
+    peer.state.lock().unwrap().volume = Some(98);
+    for (step, before, after) in [(5, 98, 100), (5, 100, 100), (-5, 100, 95)] {
+        session.try_command(Command::ChangeVolume { step }).unwrap();
+        let Event::Completed {
+            snapshot,
+            error: None,
+        } = next(&mut events).await
+        else {
+            panic!("expected volume command completion");
+        };
+        assert_eq!(snapshot.volume_before_change, Some(before));
+        assert_eq!(snapshot.status.unwrap().volume, after);
+    }
+
+    peer.state.lock().unwrap().volume = None;
+    session
+        .try_command(Command::ChangeVolume { step: 5 })
+        .unwrap();
+    let Event::Completed {
+        snapshot,
+        error: Some(error),
+    } = next(&mut events).await
+    else {
+        panic!("expected volume command to fail without a mixer");
+    };
+    assert!(error.contains("No mixer"));
+    assert!(snapshot.volume_before_change.is_none());
 }
 
 #[tokio::test]

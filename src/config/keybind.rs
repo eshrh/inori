@@ -47,6 +47,8 @@ pub fn get_message(s: &str) -> Option<Message> {
         "previous_song" => Some(Message::PreviousSong),
         "seek" => Some(Message::Seek(SeekDirection::Forward)),
         "seek_backwards" => Some(Message::Seek(SeekDirection::Backward)),
+        "volume_up" => Some(Message::VolumeUp),
+        "volume_down" => Some(Message::VolumeDown),
         _ => None,
     }
 }
@@ -93,6 +95,10 @@ impl KeybindMap {
 
         keybindings
             .insert(KeyEvent::new(KeyCode::Char('p'), EMPTY), Msg(PlayPause));
+        keybindings
+            .insert(KeyEvent::new(KeyCode::Char(']'), EMPTY), Msg(VolumeUp));
+        keybindings
+            .insert(KeyEvent::new(KeyCode::Char('['), EMPTY), Msg(VolumeDown));
         keybindings.insert(KeyEvent::new(KeyCode::Enter, EMPTY), Msg(Select));
         keybindings.insert(
             KeyEvent::new(KeyCode::Char('1'), EMPTY),

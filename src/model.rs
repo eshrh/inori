@@ -1,4 +1,5 @@
 extern crate mpd;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::error::Error;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use nucleo_matcher::{Matcher, Utf32String};
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::widgets::*;
+use tokio::time::Instant;
 mod impl_album_song;
 mod impl_artiststate;
 mod impl_library;
@@ -151,10 +153,17 @@ pub struct QueueSelector {
     pub aliases: AliasMaps,
 }
 
+pub struct VolumeFeedback {
+    pub volume: i8,
+    pub change: Ordering,
+    pub expires_at: Instant,
+}
+
 pub struct Model {
     pub state: State,
     pub error: Option<String>,
     pub status: Status,
+    pub volume_feedback: Option<VolumeFeedback>,
     pub screen: Screen,
     pub previous_screen: Screen,
     pub library: LibraryState,
@@ -184,6 +193,7 @@ impl Model {
             state: State::Running,
             error: None,
             status: Status::default(),
+            volume_feedback: None,
             screen: config.screens.first().cloned().unwrap_or(Screen::Library),
             previous_screen: config
                 .screens

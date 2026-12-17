@@ -15,6 +15,7 @@ pub struct Config {
     pub keybindings: KeybindMap,
     pub theme: Theme,
     pub seek_seconds: i64,
+    pub volume_step: i8,
     pub mpd_address: Option<String>,
     pub update_db_on_startup: bool,
     pub screens: Vec<Screen>,
@@ -29,6 +30,7 @@ impl Config {
             keybindings: KeybindMap::default(),
             theme: Theme::new(),
             seek_seconds: 5,
+            volume_step: 5,
             mpd_address: None,
             update_db_on_startup: false,
             screens: vec![Screen::Library, Screen::Queue],
@@ -70,6 +72,21 @@ impl Config {
                         return Err(Box::new(ConfigError::WrongKeyValueType {
                             key,
                             value: other,
+                        }));
+                    }
+                    ("volume_step", Value::Integer(step @ 1..=100)) => {
+                        self.volume_step = step as i8;
+                    }
+                    ("volume_step", value @ Value::Integer(_)) => {
+                        return Err(Box::new(ConfigError::InvalidValue {
+                            key,
+                            value,
+                        }));
+                    }
+                    ("volume_step", value) => {
+                        return Err(Box::new(ConfigError::WrongKeyValueType {
+                            key,
+                            value,
                         }));
                     }
                     ("theme", Value::Table(t)) => {

@@ -151,15 +151,21 @@ async fn complete(
     command: Command,
     address: &str,
 ) -> Result<Event> {
-    let (flags, mut error) = match execute(client, command).await {
-        Ok(flags) => (flags, None),
-        Err(mpd::error::Error::Server(error)) => {
-            (Refresh::all(), Some(error.to_string()))
-        }
-        Err(error) => return Err(error),
-    };
+    let (flags, volume_before_change, mut error) =
+        match execute(client, command).await {
+            Ok((flags, volume_before_change)) => {
+                (flags, volume_before_change, None)
+            }
+            Err(mpd::error::Error::Server(error)) => {
+                (Refresh::all(), None, Some(error.to_string()))
+            }
+            Err(error) => return Err(error),
+        };
     let snapshot = match snapshot(client, flags).await {
-        Ok(snapshot) => snapshot,
+        Ok(mut snapshot) => {
+            snapshot.volume_before_change = volume_before_change;
+            snapshot
+        }
         Err(mpd::error::Error::Server(snapshot_error)) => {
             error = Some(match error {
                 Some(error) => format!("{error}; {snapshot_error}"),
@@ -191,12 +197,15 @@ async fn snapshot(client: &mut Client, flags: Refresh) -> Result<Snapshot> {
     Ok(snapshot)
 }
 
-async fn execute(client: &mut Client, command: Command) -> Result<Refresh> {
+async fn execute(
+    client: &mut Client,
+    command: Command,
+) -> Result<(Refresh, Option<i8>)> {
     let playback = Refresh::STATUS | Refresh::CURRENT_SONG;
-    match command {
+    let flags = match command {
         Command::TogglePause => {
             client.run("pause", ()).await?;
-            Ok(Refresh::STATUS)
+            Refresh::STATUS
         }
         Command::Next | Command::Previous => {
             if status(client).await?.state != mpd::State::Stop {
@@ -206,7 +215,7 @@ async fn execute(client: &mut Client, command: Command) -> Result<Refresh> {
                     client.run("previous", ()).await?;
                 }
             }
-            Ok(playback)
+            playback
         }
         Command::Seek { seconds } => {
             let status = status(client).await?;
@@ -227,11 +236,16 @@ async fn execute(client: &mut Client, command: Command) -> Result<Refresh> {
                         .await?;
                 }
             }
-            Ok(playback)
+            playback
+        }
+        Command::ChangeVolume { step } => {
+            let previous_volume = status(client).await?.volume;
+            client.run("volume", step).await?;
+            return Ok((Refresh::STATUS, Some(previous_volume)));
         }
         Command::UpdateDatabase => {
             client.run("update", ()).await?;
-            Ok(Refresh::STATUS)
+            Refresh::STATUS
         }
         Command::Toggle(toggle) => {
             let status = status(client).await?;
@@ -242,23 +256,23 @@ async fn execute(client: &mut Client, command: Command) -> Result<Refresh> {
                 Toggle::Consume => ("consume", !status.consume),
             };
             client.run(option, u8::from(value)).await?;
-            Ok(Refresh::STATUS)
+            Refresh::STATUS
         }
         Command::Clear => {
             client.run("clear", ()).await?;
-            Ok(Refresh::all())
+            Refresh::all()
         }
         Command::Play(id) => {
             client.run("playid", id).await?;
-            Ok(playback)
+            playback
         }
         Command::Swap(from, to) => {
             client.run("swapid", (from, to)).await?;
-            Ok(Refresh::all())
+            Refresh::all()
         }
         Command::Delete(id) => {
             client.run("deleteid", id).await?;
-            Ok(Refresh::all())
+            Refresh::all()
         }
         Command::Enqueue(target) => {
             let mut query = Query::new();
@@ -280,7 +294,8 @@ async fn execute(client: &mut Client, command: Command) -> Result<Refresh> {
             if status.queue_len > 0 && status.state == mpd::State::Stop {
                 client.run("play", 0u32).await?;
             }
-            Ok(Refresh::all())
+            Refresh::all()
         }
-    }
+    };
+    Ok((flags, None))
 }

@@ -48,6 +48,8 @@ pub enum Message {
     NextSong,
     PreviousSong,
     Seek(SeekDirection),
+    VolumeUp,
+    VolumeDown,
     UpdateDB,
     Select,
     SelectAndNext,
@@ -177,6 +179,12 @@ pub fn handle_msg(model: &mut Model, message: Message) -> Option<Action> {
                 SeekDirection::Forward => model.config.seek_seconds,
                 SeekDirection::Backward => -model.config.seek_seconds,
             },
+        })),
+        Message::VolumeUp => Some(Action::new(Command::ChangeVolume {
+            step: model.config.volume_step,
+        })),
+        Message::VolumeDown => Some(Action::new(Command::ChangeVolume {
+            step: -model.config.volume_step,
         })),
         Message::Set(toggle) => Some(Action::new(Command::Toggle(toggle))),
         Message::Clear => Some(Action::new(Command::Clear)),

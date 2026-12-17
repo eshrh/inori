@@ -36,6 +36,7 @@ pub enum Command {
     Next,
     Previous,
     Seek { seconds: i64 },
+    ChangeVolume { step: i8 },
     UpdateDatabase,
     Toggle(Toggle),
     Clear,
@@ -56,6 +57,7 @@ pub struct Snapshot {
     pub status: Option<Status>,
     pub queue: Option<Vec<Song>>,
     pub current_song: Option<Option<Song>>,
+    pub volume_before_change: Option<i8>,
 }
 
 pub enum Event {

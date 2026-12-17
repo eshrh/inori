@@ -22,6 +22,10 @@ For other operating systems, check the
   - Type: 64-bit integer
   - Default: 5
   - The time in seconds to seek by when using the `seek` and `seek_backwards` command
+- `volume_step`
+  - Type: integer from 1-100
+  - Default: 5
+  - Percentage step for `volume_up` and `volume_down`.
 - `screens`
   - Type: Array of strings
   - Default: `["library", "queue"]`
@@ -190,6 +194,8 @@ command1 = ["KEYSTR1", "KEYSTR2"]
 |`previous_song`   |jumps to the previous song in the queue                             |             |          |          |
 |`seek`            |seeks forward by `seek_seconds` (default: 5) seconds                |             |          |          |
 |`seek_backwards`  |seeks backwards by `seek_seconds` (default 5) seconds               |             |          |          |
+|`volume_up`       |raises MPD volume by `volume_step`                                  |`]`          |          |          |
+|`volume_down`     |lowers MPD volume by `volume_step`                                  |`[`          |          |          |
 |`select`          |act on the selected entry                                           |`<enter>`    |          |          |
 |`select_and_next` |act on the selected entry and then move down                        |             |          |          |
 |`quit`            |close the program                                                   |q            |          |          |

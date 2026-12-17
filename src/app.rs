@@ -4,7 +4,7 @@ use crate::backend::{
 use crate::event_handler::{EventHandler, Result};
 use crate::matching::{MatchingWorker, Target};
 use crate::model::proto::{Searchable, Selector};
-use crate::model::{Model, Screen, State};
+use crate::model::{Model, Screen, State, VolumeFeedback};
 use crate::{update, view};
 use mpd::{Id, Song, Subsystem};
 use ratatui::backend::Backend as TerminalBackend;
@@ -12,6 +12,7 @@ use ratatui::crossterm::event::{Event, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::Terminal;
 use std::collections::{HashSet, VecDeque};
+use std::future::pending;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::{self, MissedTickBehavior};
@@ -117,6 +118,11 @@ impl App {
         self.schedule_loads();
         self.draw(terminal)?;
         loop {
+            let volume_expires_at = self
+                .model
+                .volume_feedback
+                .as_ref()
+                .map(|feedback| feedback.expires_at);
             let redraw = tokio::select! {
                 event = self.input.next() => self.handle_input(event?)?,
                 event = self.events.recv() => {
@@ -134,6 +140,15 @@ impl App {
                 _ = ticks.tick() => {
                     self.want |= Refresh::STATUS;
                     false
+                }
+                _ = async {
+                    match volume_expires_at {
+                        Some(deadline) => time::sleep_until(deadline).await,
+                        None => pending().await,
+                    }
+                } => {
+                    self.model.volume_feedback = None;
+                    true
                 }
             };
             if matches!(self.model.state, State::Done) {
@@ -286,6 +301,7 @@ impl App {
             }
             backend::Event::Disconnected(error) => {
                 self.session = None;
+                self.model.volume_feedback = None;
                 self.unacked.clear();
                 self.loads.refresh = false;
                 self.want = Refresh::empty();
@@ -370,6 +386,15 @@ impl App {
 
     fn apply_snapshot(&mut self, snapshot: backend::Snapshot) {
         if let Some(status) = snapshot.status {
+            if let (Some(before @ 0..=100), volume @ 0..=100) =
+                (snapshot.volume_before_change, status.volume)
+            {
+                self.model.volume_feedback = Some(VolumeFeedback {
+                    volume,
+                    change: volume.cmp(&before),
+                    expires_at: time::Instant::now() + Duration::from_secs(2),
+                });
+            }
             self.model.status = status;
         }
         if let Some(current_song) = snapshot.current_song {
