@@ -245,8 +245,7 @@ fn join_modifier_array(modifiers: &[Value]) -> String {
         .filter_map(|m| m.as_str().map(|s| s.to_string()))
         .collect();
 
-    let mod_string: String = modifier_strings.join("|");
-    mod_string + "|"
+    modifier_strings.join("|")
 }
 
 pub fn deserialize_style(mut t: Table) -> Result<Style> {
@@ -347,5 +346,25 @@ impl Error for ConfigError {
             ConfigError::KeybindParse { source, .. } => Some(source),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod style_tests {
+    use super::*;
+
+    #[test]
+    fn modifier_array_parses_without_empty_flag() {
+        let source = "fg = \"#ffffff\"\nadd_modifier = [\"BOLD\"]\n";
+        let table: Table = toml::from_str(source).unwrap();
+        let style = deserialize_style(table).unwrap();
+        assert!(style.add_modifier.contains(ratatui::style::Modifier::BOLD));
+    }
+
+    #[test]
+    fn missing_modifier_defaults_to_empty() {
+        let table: Table = toml::from_str("fg = \"#ffffff\"").unwrap();
+        let style = deserialize_style(table).unwrap();
+        assert!(style.add_modifier.is_empty());
     }
 }
