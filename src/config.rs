@@ -2,7 +2,7 @@ use crate::event_handler::Result;
 use crate::model::*;
 use crate::view::Theme;
 use platform_dirs::AppDirs;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -238,62 +238,50 @@ impl Config {
     }
 }
 
-//does not log or throw. it simply ignores 'bad' mods
-fn join_modifier_array(modifiers: &[Value]) -> String {
-    let modifier_strings: Vec<String> = modifiers
-        .iter()
-        .filter_map(|m| m.as_str().map(|s| s.to_string()))
-        .collect();
+fn take_modifier_array(t: &mut Table, key: &str) -> Result<Option<Modifier>> {
+    let values = match t.get(key) {
+        Some(Value::Array(values)) => values,
+        Some(Value::String(_)) | None => return Ok(None),
+        Some(value) => {
+            return Err(Box::new(ConfigError::WrongKeyValueType {
+                key: key.into(),
+                value: value.clone(),
+            }))
+        }
+    };
 
-    modifier_strings.join("|")
+    let mut modifiers = Modifier::empty();
+    for value in values {
+        let Value::String(name) = value else {
+            return Err(Box::new(ConfigError::WrongKeyValueType {
+                key: key.into(),
+                value: value.clone(),
+            }));
+        };
+        let modifier = Modifier::from_name(name.trim()).ok_or_else(|| {
+            ConfigError::InvalidValue {
+                key: key.into(),
+                value: value.clone(),
+            }
+        })?;
+        modifiers.insert(modifier);
+    }
+    t.remove(key);
+    Ok(Some(modifiers))
 }
 
 pub fn deserialize_style(mut t: Table) -> Result<Style> {
-    if !t.contains_key("add_modifier") {
-        t.insert("add_modifier".into(), Value::String("".into()));
-    }
-    if !t.contains_key("sub_modifier") {
-        t.insert("sub_modifier".into(), Value::String("".into()));
-    }
-    match t.get("add_modifier") {
-        Some(Value::Array(a)) => {
-            t.insert(
-                "add_modifier".into(),
-                Value::String(join_modifier_array(a)),
-            );
-        }
-        Some(Value::String(_)) => {}
-        Some(v) => {
-            return Err(Box::new(ConfigError::WrongKeyValueType {
-                key: "add_modifier".into(),
-                value: v.clone(),
-            }))
-        }
-        None => {}
-    }
-    match t.get("sub_modifier") {
-        Some(Value::Array(a)) => {
-            t.insert(
-                "sub_modifier".into(),
-                Value::String(join_modifier_array(a)),
-            );
-        }
-        Some(Value::String(_)) => {}
-        Some(v) => {
-            return Err(Box::new(ConfigError::WrongKeyValueType {
-                key: "sub_modifier".into(),
-                value: v.clone(),
-            }))
-        }
-        None => {}
-    }
-    Ok(t.try_into()?)
+    let add_modifier = take_modifier_array(&mut t, "add_modifier")?;
+    let sub_modifier = take_modifier_array(&mut t, "sub_modifier")?;
+    let mut style: Style = t.try_into()?;
+    style.add_modifier = add_modifier.unwrap_or(style.add_modifier);
+    style.sub_modifier = sub_modifier.unwrap_or(style.sub_modifier);
+    Ok(style)
 }
 
 #[derive(Debug)]
 pub enum ConfigError {
     MissingMessage(String),
-    //UnknownModifier(String),
     UnknownThemeOption(String),
     UnknownKey(String),
     WrongKeyValueType {
@@ -317,7 +305,6 @@ impl fmt::Display for ConfigError {
             ConfigError::MissingMessage(s) => {
                 write!(f, "message {} does not exist", s)
             }
-            //ConfigError::UnknownModifier(s) => write!(f, "Error while parsing theme modifier array: unknown modifier: {}", s),
             ConfigError::UnknownThemeOption(s) => {
                 write!(f, "theme option {} not found", s)
             }
@@ -354,17 +341,54 @@ mod style_tests {
     use super::*;
 
     #[test]
-    fn modifier_array_parses_without_empty_flag() {
-        let source = "fg = \"#ffffff\"\nadd_modifier = [\"BOLD\"]\n";
+    fn modifier_arrays_parse_for_both_fields() {
+        let source = "
+            fg = '#ffffff'
+            add_modifier = ['BOLD', 'ITALIC']
+            sub_modifier = ['DIM']
+        ";
         let table: Table = toml::from_str(source).unwrap();
         let style = deserialize_style(table).unwrap();
-        assert!(style.add_modifier.contains(ratatui::style::Modifier::BOLD));
+        assert_eq!(style.add_modifier, Modifier::BOLD | Modifier::ITALIC);
+        assert_eq!(style.sub_modifier, Modifier::DIM);
     }
 
     #[test]
-    fn missing_modifier_defaults_to_empty() {
-        let table: Table = toml::from_str("fg = \"#ffffff\"").unwrap();
+    fn missing_and_empty_modifiers_default_to_empty() {
+        for source in ["fg = '#ffffff'", "add_modifier = []\nsub_modifier = []"]
+        {
+            let table: Table = toml::from_str(source).unwrap();
+            let style = deserialize_style(table).unwrap();
+            assert!(style.add_modifier.is_empty());
+            assert!(style.sub_modifier.is_empty());
+        }
+    }
+
+    #[test]
+    fn modifier_strings_still_parse() {
+        let source = "add_modifier = 'BOLD | ITALIC'\nsub_modifier = 'DIM'";
+        let table: Table = toml::from_str(source).unwrap();
         let style = deserialize_style(table).unwrap();
-        assert!(style.add_modifier.is_empty());
+        assert_eq!(style.add_modifier, Modifier::BOLD | Modifier::ITALIC);
+        assert_eq!(style.sub_modifier, Modifier::DIM);
+    }
+
+    #[test]
+    fn modifier_array_errors_identify_the_field_and_value() {
+        let table: Table =
+            toml::from_str("add_modifier = ['BOLD', 42]").unwrap();
+        let error = deserialize_style(table).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "config key add_modifier has wrong type: 42"
+        );
+
+        let table: Table =
+            toml::from_str("sub_modifier = ['UNKNOWN']").unwrap();
+        let error = deserialize_style(table).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "config key sub_modifier has invalid value: \"UNKNOWN\""
+        );
     }
 }
